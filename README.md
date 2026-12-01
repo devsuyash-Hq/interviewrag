@@ -1,7 +1,8 @@
 # InterviewRAG
 
-![CI](https://github.com/devsuyash-Hq/InterviewRAG/actions/workflows/ci.yml/badge.svg)
-An AI mock-interview app that asks questions **from your own study notes** (PDFs), scores your answers, and shows the source chunks it used. Built with FastAPI, Next.js, a custom RAG pipeline, and an MCP server.
+![CI](https://github.com/devsuyash-Hq/interviewrag/actions/workflows/ci.yml/badge.svg)
+
+An AI mock-interview app that asks questions **from your own study notes** (PDFs), scores your answers, and shows the source chunks it used. Built with FastAPI, Next.js, a custom RAG pipeline, Postgres, and an MCP server.
 
 ![demo](docs/demo.gif)
 
@@ -14,14 +15,16 @@ An AI mock-interview app that asks questions **from your own study notes** (PDFs
 - Questions generated from your PDF notes, not from the model's memory
 - Answer scoring with feedback and source chunks shown
 - Final report page after the session
+- Interview history saved in Postgres (`GET /history`, History page in the UI)
 - MCP server so Claude Desktop can use the same notes
 - Gemini with automatic fallback to local Ollama when Gemini returns 503
-- Interview history saved in Postgres (`GET /history`)
+- Tests and GitHub Actions CI (runs against a real Postgres)
 
 ## Architecture
 ```
 Next.js UI  ->  FastAPI  ->  RAG core (PDF chunks + embeddings + retrieval)
-                    |
+                    |   \
+                    |    +->  Postgres (interview history)
                     +->  LLM (Gemini, fallback: Ollama)
 Claude Desktop  ->  MCP server  ->  same RAG core
 ```
@@ -29,19 +32,28 @@ Claude Desktop  ->  MCP server  ->  same RAG core
 ## Project structure
 ```
 interviewrag/
-  backend/    FastAPI app, RAG core, MCP server, evaluation
-    docs/     PDF study notes (knowledge base)
-  frontend/   Next.js interview UI
+  backend/            FastAPI app, RAG core, MCP server, evaluation
+    docs/             PDF study notes (knowledge base)
+    tests/            pytest tests
+  frontend/           Next.js interview UI
+  docker-compose.yml  Postgres for local development
+  run.ps1             Starts backend and frontend (Windows)
+  .github/workflows/  CI
 ```
 
 ## Setup
 
-### 0. Database (Postgres, for interview history)
-
-```bash
-docker run --name interviewrag-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=interviewrag -p 5432:5432 -d postgres:16
+### Quick start (Windows)
+After the one-time setup below, start both servers with one command:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
-Set `DATABASE_URL` in `backend/.env` (see `.env.example`). Tables are created automatically on startup. If Postgres is down, interviews still work, only history is not saved.
+
+### 0. Database (Postgres, for interview history)
+```bash
+docker compose up -d
+```
+Set `DATABASE_URL` in `backend/.env` (see `.env.example`). Tables are created automatically on startup. Data is kept in a Docker volume, so it survives restarts. If Postgres is down, interviews still work, only history is not saved.
 
 ### 1. Backend
 ```bash
@@ -65,6 +77,13 @@ Set `LLM_PROVIDER` in `backend/.env`:
 - `ollama`: use local Ollama (e.g. `qwen3:4b-instruct`)
 - `auto`: Gemini first, Ollama if Gemini fails
 
+## Tests
+```bash
+cd backend
+uv run python -m pytest -v
+```
+Locally the tests use a throwaway SQLite file. In CI, GitHub Actions runs them against a real Postgres service (`TEST_DATABASE_URL`).
+
 ## Retrieval evaluation
 14 hand-written questions (`backend/eval_questions.json`), run with `python evaluate.py`.
 
@@ -84,8 +103,4 @@ Add it to Claude Desktop's `claude_desktop_config.json`, then ask Claude to quiz
 - Small knowledge base (5 PDFs, 44 chunks), eval set is only 14 questions
 - Scores come from an LLM, so they can vary
 - Local Ollama model is slower and less accurate than Gemini
-
-### Quick start (Windows)
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run.ps1
-```
+- Not deployed yet; the interview report is still served from memory, not from the database
